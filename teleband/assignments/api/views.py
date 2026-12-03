@@ -118,10 +118,11 @@ class AssignmentViewSet(RetrieveModelMixin, ListModelMixin, GenericViewSet):
             plan_order = plan_order_by_id.get(a["id"])
             if plan_order is not None:
                 return (0, plan_order)
-            return (
-                1,
-                self._FALLBACK_ORDERING.get(a["activity_type_name"].split()[0], 999),
-            )
+            # activity_type_name is nullable and free text: an empty, blank or
+            # unknown name sorts last instead of crashing the whole list (#45).
+            words = (a.get("activity_type_name") or "").split()
+            first_word = words[0] if words else ""
+            return (1, self._FALLBACK_ORDERING.get(first_word, 999))
 
         for slug in grouped:
             grouped[slug].sort(key=sort_key)

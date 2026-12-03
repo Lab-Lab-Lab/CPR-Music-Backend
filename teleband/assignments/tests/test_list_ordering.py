@@ -9,7 +9,12 @@ plan order regardless of assignment creation order.
 import pytest
 from rest_framework.test import APIClient
 
-from teleband.assignments.models import CourseAssignment, PiecePlan, PlannedActivity
+from teleband.assignments.models import (
+    Activity,
+    CourseAssignment,
+    PiecePlan,
+    PlannedActivity,
+)
 from teleband.assignments.tests.factories import ActivityFactory
 from teleband.courses.tests.factories import CourseFactory, EnrollmentFactory
 from teleband.musics.tests.factories import PartFactory, PieceFactory
@@ -54,3 +59,38 @@ def test_list_sorted_by_planned_activity_order():
     group = resp.data[piece.slug]
     names = [a["activity_type_name"] for a in group]
     assert names == ["A0", "A1", "A2"], names
+
+
+@pytest.mark.parametrize("odd_name", ["Warmup Scales", "", "   ", None])
+def test_list_survives_unknown_or_missing_activity_type_name(odd_name):
+    """Backend #45: an activity type name whose first word isn't in the
+    fallback ordering (or is blank/NULL) must not crash the list; it sorts
+    after the known types instead."""
+    teacher_role = RoleFactory(name="Teacher")
+    student_role = RoleFactory(name="Student")
+    course = CourseFactory()
+    teacher = UserFactory()
+    EnrollmentFactory(user=teacher, course=course, role=teacher_role)
+    student = EnrollmentFactory(course=course, role=student_role).user
+
+    piece = PieceFactory()
+    known_part = PartFactory(piece=piece)
+    odd_part = PartFactory(piece=piece)
+    odd = ActivityFactory(part_type=odd_part.part_type)
+    # .update() skips Activity.save() (which now fills blanks), the same way
+    # legacy rows ended up with a blank or NULL name.
+    Activity.objects.filter(pk=odd.pk).update(activity_type_name=odd_name)
+    known = ActivityFactory(
+        part_type=known_part.part_type, activity_type_name="Melody Perform"
+    )
+    # No piece plan, so the activity-type fallback ordering is what sorts them.
+    CourseAssignment.objects.create(course=course, activity=odd, piece=piece)
+    CourseAssignment.objects.create(course=course, activity=known, piece=piece)
+
+    for user in (teacher, student):
+        client = APIClient()
+        client.force_authenticate(user=user)
+        resp = client.get(f"/api/courses/{course.slug}/assignments/")
+        assert resp.status_code == 200, resp.content
+        names = [a["activity_type_name"] for a in resp.data[piece.slug]]
+        assert names == ["Melody Perform", odd_name], names
