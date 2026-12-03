@@ -45,6 +45,18 @@ class Activity(models.Model):
     def __str__(self):
         return f"{self.activity_type}: {self.part_type}"
 
+    def save(self, *args, **kwargs):
+        # activity_type_name / category are denormalized copies of
+        # activity_type.name / activity_type.category.name that the API and
+        # frontend read directly. Activities added in the admin used to leave them
+        # blank, which crashed the assignment list and the activity picker (#45).
+        if self.activity_type_id:
+            if not (self.activity_type_name or "").strip():
+                self.activity_type_name = self.activity_type.name
+            if not (self.category or "").strip():
+                self.category = self.activity_type.category.name
+        super().save(*args, **kwargs)
+
 
 class PiecePlan(models.Model):
 
