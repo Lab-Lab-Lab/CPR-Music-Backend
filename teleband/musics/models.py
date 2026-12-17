@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 from teleband.instruments.models import Transposition
@@ -27,6 +28,18 @@ class Composer(models.Model):
 
 class Piece(models.Model):
 
+    # Pieces proposed through the new-piece wizard start as drafts that only
+    # their contributors can see. Everything that existed before the wizard,
+    # and anything made in the admin, is published.
+    DRAFT = "draft"
+    READY_FOR_REVIEW = "ready_for_review"
+    PUBLISHED = "published"
+    STATUS_CHOICES = [
+        (DRAFT, "Draft"),
+        (READY_FOR_REVIEW, "Ready for review"),
+        (PUBLISHED, "Published"),
+    ]
+
     name = models.CharField(max_length=255)
     slug = models.SlugField()
     composer = models.ForeignKey(Composer, null=True, on_delete=models.PROTECT)
@@ -35,6 +48,21 @@ class Piece(models.Model):
     date_composed = models.DateField(null=True, blank=True)
     ensemble_type = models.ForeignKey(EnsembleType, on_delete=models.PROTECT)
     accompaniment = models.FileField(blank=True, upload_to="accompaniments/")
+    status = models.CharField(
+        max_length=32, choices=STATUS_CHOICES, default=PUBLISHED, db_index=True
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        related_name="created_pieces",
+        on_delete=models.SET_NULL,
+    )
+    contributors = models.ManyToManyField(
+        settings.AUTH_USER_MODEL, blank=True, related_name="contributed_pieces"
+    )
+    updated_at = models.DateTimeField(auto_now=True, null=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
 
     def save(self, *args, **kwargs):
         if not self.pk:
@@ -86,6 +114,17 @@ class PartTransposition(models.Model):
     )
     transposition = models.ForeignKey(Transposition, on_delete=models.PROTECT)
     flatio = models.TextField(null=True, blank=True)
+    # Who last saved this transposition, when, and whether it was drafted by
+    # programmatically transposing another one (so it still needs a human check).
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        related_name="+",
+        on_delete=models.SET_NULL,
+    )
+    updated_at = models.DateTimeField(auto_now=True, null=True)
+    is_generated = models.BooleanField(default=False)
 
     class Meta:
         verbose_name = "Part Transposition"
