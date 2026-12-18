@@ -196,7 +196,13 @@ class UserInstrumentConfigViewSet(ModelViewSet):
     queryset = InstrumentConfig.objects.all()
 
     def get_queryset(self):
-        return InstrumentConfig.objects.filter(Q(user=self.request.user) | Q(user=None))
+        if self.action in ("list", "retrieve"):
+            return InstrumentConfig.objects.filter(
+                Q(user=self.request.user) | Q(user=None)
+            )
+        # Shared configs (user=None) can be read by everyone but changed by
+        # no one here; you can only change or delete your own.
+        return InstrumentConfig.objects.filter(user=self.request.user)
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)

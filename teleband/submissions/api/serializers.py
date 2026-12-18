@@ -49,6 +49,7 @@ class GradeSerializer(serializers.ModelSerializer):
             "student_submission",
             "own_submission",
         ]
+        read_only_fields = ["grader"]
 
 
 class ActivityProgressSerializer(serializers.ModelSerializer):
