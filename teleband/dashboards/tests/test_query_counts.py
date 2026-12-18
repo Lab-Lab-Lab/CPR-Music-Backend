@@ -8,6 +8,8 @@ loop (and the Activity/PiecePlan __str__) walks is select_related/prefetched.
 """
 
 import pytest
+
+from teleband.users.tests.factories import UserFactory
 from django.test.utils import CaptureQueriesContext
 from django.db import connection
 from django.test import Client
@@ -51,6 +53,8 @@ def test_csv_export_is_constant_query_count():
             SubmissionAttachment.objects.create(submission=submission, file="a.wav")
 
     client = Client()
+    # The export is for superusers only.
+    client.force_login(UserFactory(is_superuser=True, is_staff=True))
     with CaptureQueriesContext(connection) as ctx:
         response = client.get("/dashboards/export/csv/")
     assert response.status_code == 200

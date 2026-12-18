@@ -112,6 +112,7 @@ class CourseListView(UserPassesTestMixin, generic.ListView):
         return self.request.user.is_superuser
 
 
+@user_passes_test(lambda u: u.is_superuser)
 def csv_view(request):
     """Generate the per-(student, CourseAssignment) CSV export for download."""
     rows = build_assignment_rows()

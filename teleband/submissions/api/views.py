@@ -28,6 +28,9 @@ from teleband.submissions.models import (
 from teleband.assignments.models import CourseAssignment, GroupAssignment
 from teleband.assignments.api.serializers import resolve_instrument
 from teleband.musics.models import Part
+from teleband.utils.permissions import IsTeacher
+from teleband.courses.models import Enrollment
+from rest_framework.exceptions import PermissionDenied
 from datetime import datetime
 
 
@@ -98,21 +101,43 @@ class AttachmentViewSet(
     serializer_class = AttachmentSerializer
     queryset = SubmissionAttachment.objects.all()
 
+    def _submissions(self):
+        # The submission must belong to the assignment and course in the URL,
+        # and to the requesting student, unless they teach the course.
+        submissions = Submission.objects.filter(
+            pk=self.kwargs["submission_pk"],
+            course_assignment_id=self.kwargs["assignment_id"],
+            course_assignment__course__slug=self.kwargs["course_slug_slug"],
+        )
+        teaches = Enrollment.objects.filter(
+            user=self.request.user,
+            course__slug=self.kwargs["course_slug_slug"],
+            role__name="Teacher",
+        ).exists()
+        if teaches and self.action != "create":
+            return submissions
+        return submissions.filter(enrollment__user=self.request.user)
+
     def get_queryset(self):
-        return self.queryset.filter(submission_id=self.kwargs["submission_pk"])
+        return self.queryset.filter(submission__in=self._submissions())
 
     def perform_create(self, serializer):
-        serializer.save(
-            submission=Submission.objects.get(pk=self.kwargs["submission_pk"])
-        )
+        submission = self._submissions().first()
+        if submission is None:
+            raise PermissionDenied("You can only add files to your own submissions.")
+        serializer.save(submission=submission)
 
 
 class TeacherSubmissionViewSet(ListModelMixin, RetrieveModelMixin, GenericViewSet):
     serializer_class = TeacherSubmissionSerializer
     queryset = Submission.objects.all()
+    permission_classes = [IsTeacher]
 
-    # def get_queryset(self,):
-    #     pass
+    def get_queryset(self):
+        # Only this course's submissions (it used to be every submission).
+        return self.queryset.filter(
+            course_assignment__course__slug=self.kwargs["course_slug_slug"]
+        )
 
     @action(detail=False)
     def recent(self, request, **kwargs):
@@ -212,15 +237,31 @@ class TeacherSubmissionViewSet(ListModelMixin, RetrieveModelMixin, GenericViewSe
 class GradeViewSet(ModelViewSet):
     queryset = Grade.objects.all()
     serializer_class = GradeSerializer
+    permission_classes = [IsTeacher]
 
     def get_queryset(self, *args, **kwargs):
         # GradeSerializer renders the reverse student_submission/own_submission
         # one-to-ones; prefetch them so they aren't fetched per grade.
-        return Grade.objects.filter(
-            student_submission__assignment__enrollment__course__slug=self.kwargs[
-                "course_slug_slug"
-            ]
-        ).prefetch_related("student_submission", "own_submission")
+        return (
+            Grade.objects.filter(
+                student_submission__course_assignment__course__slug=self.kwargs[
+                    "course_slug_slug"
+                ]
+            )
+            .distinct()
+            .prefetch_related("student_submission", "own_submission")
+        )
+
+    def perform_create(self, serializer):
+        # Only grade submissions in this course, and always as yourself.
+        slug = self.kwargs["course_slug_slug"]
+        for field in ("student_submission", "own_submission"):
+            for submission in serializer.validated_data.get(field, []):
+                if submission.course_assignment.course.slug != slug:
+                    raise PermissionDenied(
+                        "You can only grade submissions in this course."
+                    )
+        serializer.save(grader=self.request.user)
 
 
 class ActivityProgressViewSet(GenericViewSet):

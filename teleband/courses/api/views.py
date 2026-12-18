@@ -63,17 +63,25 @@ class IsTeacherEnrollment(permissions.IsAuthenticated):
             return super().has_permission(request, view)
 
         if view.action == "create":
-            if "course" not in request.POST:
-                return super().has_permission(request, view)
-            try:
-                return (
-                    Enrollment.objects.get(
-                        user=request.user, course_id=request.POST["course"]
-                    ).role.name
-                    == "Teacher"
-                )
-            except Enrollment.DoesNotExist:
+            # request.data, not request.POST: the frontend sends JSON, and
+            # request.POST is empty for JSON, which used to skip this check
+            # and let anyone enrol anyone (themselves included, as Teacher)
+            # in any course.
+            if not super().has_permission(request, view):
                 return False
+            course_id = request.data.get("course")
+            try:
+                course = Course.objects.get(pk=course_id)
+            except (Course.DoesNotExist, ValueError, TypeError):
+                return False
+            if Enrollment.objects.filter(
+                user=request.user, course=course, role__name="Teacher"
+            ).exists():
+                return True
+            # A teacher who has just created a course enrols themselves in it.
+            return course.owner_id == request.user.id and str(
+                request.data.get("user")
+            ) == str(request.user.id)
 
         try:
             e = Enrollment.objects.get(
@@ -134,8 +142,11 @@ class CoursePermission(permissions.IsAuthenticated):
         return True
 
     def has_object_permission(self, request, view, obj):
-        if view.action in ["retrieve", "change_piece_instrument"]:
+        if view.action == "retrieve":
             return super().has_permission(request, view)
+        if view.action == "change_piece_instrument":
+            # Students may pick their instrument, but only in their own courses.
+            return Enrollment.objects.filter(user=request.user, course=obj).exists()
         try:
             e = Enrollment.objects.get(user=request.user, course=obj)
             return e.role.name == "Teacher"
@@ -194,8 +205,17 @@ class CourseViewSet(
                     continue
                 try:
                     trimmed = username.strip()
+                    # Only reuse an existing account if it's already a student
+                    # in one of this teacher's courses. Checking the password
+                    # of any account let a teacher test guessed passwords for
+                    # anyone (the "existing" list said which were right).
                     user = User.objects.get(username=trimmed)
-                    if user.check_password(password):
+                    if Enrollment.objects.filter(
+                        user=user,
+                        role__name="Student",
+                        course__enrollment__user=request.user,
+                        course__enrollment__role__name="Teacher",
+                    ).exists() and user.check_password(password):
                         response["existing"].append(user)
                     else:
                         new_username = trimmed
