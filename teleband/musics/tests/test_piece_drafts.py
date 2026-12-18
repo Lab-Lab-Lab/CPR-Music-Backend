@@ -258,3 +258,13 @@ def test_only_creator_deletes(draft, alice, bob):
         client_for(alice).delete(f"/api/piece-drafts/{draft['id']}/").status_code == 204
     )
     assert not Piece.objects.filter(pk=draft["id"]).exists()
+
+
+def test_uploads_must_be_reasonable_audio(draft, alice):
+    c = client_for(alice)
+    url = f"/api/piece-drafts/{draft['id']}/accompaniment/"
+    page = SimpleUploadedFile("x.html", b"<script>", content_type="text/html")
+    assert c.post(url, {"file": page}).status_code == 400
+    sneaky = SimpleUploadedFile("x.mp3", b"<script>", content_type="text/html")
+    assert c.post(url, {"file": sneaky}).status_code == 400
+    assert c.post(url, {"file": audio("ok.mp3")}).status_code == 200

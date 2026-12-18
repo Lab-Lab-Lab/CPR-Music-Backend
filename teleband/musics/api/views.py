@@ -44,6 +44,26 @@ class PieceViewSet(
         return self.serializer_class
 
 
+MAX_AUDIO_BYTES = 50 * 1024 * 1024
+AUDIO_EXTENSIONS = (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".oga", ".flac", ".webm")
+
+
+def audio_upload_error(upload):
+    """Why an uploaded file isn't acceptable as audio, or None if it is."""
+    if not upload:
+        return "Choose an audio file."
+    if upload.size > MAX_AUDIO_BYTES:
+        return "Audio files must be 50 MB or smaller."
+    name = (upload.name or "").lower()
+    content_type = (getattr(upload, "content_type", "") or "").lower()
+    if not name.endswith(AUDIO_EXTENSIONS) or not (
+        content_type.startswith("audio/")
+        or content_type in ("video/webm", "application/octet-stream")
+    ):
+        return "That doesn't look like an audio file (mp3, wav, m4a, ogg, flac)."
+    return None
+
+
 class PieceDraftViewSet(ModelViewSet):
     """Pieces being proposed through the new-piece wizard.
 
@@ -294,11 +314,9 @@ class PieceDraftViewSet(ModelViewSet):
             return refusal
         if request.method == "POST":
             upload = request.FILES.get("file")
-            if not upload:
-                return Response(
-                    {"file": ["Choose an audio file."]},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+            problem = audio_upload_error(upload)
+            if problem:
+                return Response({"file": [problem]}, status=status.HTTP_400_BAD_REQUEST)
             piece.accompaniment.save(upload.name, upload, save=False)
         else:
             piece.accompaniment = ""
@@ -330,11 +348,9 @@ class PieceDraftViewSet(ModelViewSet):
                 )
         if request.method == "POST":
             upload = request.FILES.get("file")
-            if not upload:
-                return Response(
-                    {"file": ["Choose an audio file."]},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+            problem = audio_upload_error(upload)
+            if problem:
+                return Response({"file": [problem]}, status=status.HTTP_400_BAD_REQUEST)
             if instrument:
                 sample = PartInstrumentSample.objects.filter(
                     part=part, instrument=instrument

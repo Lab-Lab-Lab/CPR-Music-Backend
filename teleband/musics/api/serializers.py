@@ -399,9 +399,13 @@ class TranspositionWriteSerializer(serializers.Serializer):
     # saw none). Saving over someone else's newer work is refused unless force.
     base_updated_at = serializers.DateTimeField(allow_null=True, required=False)
 
+    MAX_FLATIO_CHARS = 2 * 1024 * 1024
+
     def validate_flatio(self, value):
         if not value:
             return None
+        if len(value) > self.MAX_FLATIO_CHARS:
+            raise serializers.ValidationError("That score is too large to save.")
         import json
 
         try:
