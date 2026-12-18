@@ -13,6 +13,7 @@ from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.mixins import ListModelMixin, RetrieveModelMixin, UpdateModelMixin
 from rest_framework.response import Response
+from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.viewsets import GenericViewSet, ModelViewSet
 
 from rest_framework.authtoken.models import Token
@@ -166,8 +167,29 @@ class IsAuthForDelete(permissions.IsAuthenticated):
         return True
 
 
+class LoginThrottle(SimpleRateThrottle):
+    """Limit password attempts per username, so one account can't be
+    brute-forced. Keyed on the username rather than the client IP because
+    the API sits behind a load balancer, where the IP isn't reliable."""
+
+    scope = "login"
+
+    def get_cache_key(self, request, view):
+        if request.method != "POST":
+            return None
+        username = str(request.data.get("username", "")).strip().lower()
+        if not username:
+            return None
+        return self.cache_format % {"scope": self.scope, "ident": username}
+
+
+class DailyLoginThrottle(LoginThrottle):
+    scope = "login_daily"
+
+
 class ObtainDeleteAuthToken(ObtainAuthToken):
     permission_classes = [IsAuthForDelete]
+    throttle_classes = [LoginThrottle, DailyLoginThrottle]
 
     def delete(self, request, *args, **kwargs):
         try:

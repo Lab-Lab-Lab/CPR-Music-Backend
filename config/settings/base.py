@@ -298,6 +298,11 @@ REST_FRAMEWORK = {
     ),
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    # Login attempts per username (see teleband.users.api.views.LoginThrottle).
+    "DEFAULT_THROTTLE_RATES": {
+        "login": env("DJANGO_LOGIN_THROTTLE_RATE", default="10/min"),
+        "login_daily": env("DJANGO_LOGIN_DAILY_THROTTLE_RATE", default="200/day"),
+    },
 }
 
 # django-cors-headers - https://github.com/adamchainz/django-cors-headers#setup
