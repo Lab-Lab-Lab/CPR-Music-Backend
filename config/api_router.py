@@ -18,7 +18,7 @@ from teleband.submissions.api.views import (
     TeacherSubmissionViewSet,
     ActivityProgressViewSet,
 )
-from teleband.musics.api.views import PieceViewSet
+from teleband.musics.api.views import PieceViewSet, PieceDraftViewSet
 from teleband.instruments.api.views import InstrumentViewSet
 from teleband.users.api.views import UserInstrumentConfigViewSet
 from teleband.studies.api.views import DueSurveyViewSet
@@ -34,6 +34,7 @@ router.register("users", UserViewSet)
 router.register("enrollments", EnrollmentViewSet)
 router.register("courses", CourseViewSet)
 router.register("pieces", PieceViewSet)
+router.register("piece-drafts", PieceDraftViewSet, basename="piece-draft")
 router.register("piece-plans", PiecePlanViewSet)
 router.register("instruments", InstrumentViewSet)
 router.register("configs", UserInstrumentConfigViewSet)
