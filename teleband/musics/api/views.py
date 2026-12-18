@@ -74,7 +74,8 @@ class PieceDraftViewSet(ModelViewSet):
             .select_related("composer", "ensemble_type", "created_by")
             .prefetch_related(
                 "contributors",
-                Prefetch("parts", queryset=parts.order_by("part_type__name")),
+                # "-" puts Melody before Bassline.
+                Prefetch("parts", queryset=parts.order_by("-part_type__name")),
             )
             .order_by("-updated_at", "-id")
         )
