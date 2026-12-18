@@ -9,7 +9,6 @@ from django.views.static import serve
 from teleband.users.api.views import obtain_delete_auth_token
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
-
 urlpatterns = [
     path("", TemplateView.as_view(template_name="pages/home.html"), name="home"),
     path(
