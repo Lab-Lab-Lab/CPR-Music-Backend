@@ -32,6 +32,7 @@ from .serializers import (
 from teleband.users.api.serializers import UserSerializer
 
 from teleband.courses.models import Enrollment, Course
+from teleband.instruments.models import InstrumentMatcher
 from teleband.assignments.models import (
     Activity,
     CourseAssignment,
@@ -188,21 +189,29 @@ class CourseViewSet(
             reader = csv.reader(StringIO(contents))
 
             response = collections.defaultdict(list)
+            matcher = InstrumentMatcher()
+            # what each imported user's row said, matched or not
+            instrument_for = {}
+            unmatched = []
 
             for row in reader:
                 # strip trailing empty fields (e.g. from trailing commas)
-                while row and row[-1] == "":
+                while row and row[-1].strip() == "":
                     row.pop()
-                if len(row) != 4:
+                # fullname,username,password,grade[,instrument]
+                if len(row) not in (4, 5):
                     continue
-                name, username, password, grade = row
-                if (name, username, password, grade) == (
+                name, username, password, grade = row[:4]
+                instrument_text = row[4].strip() if len(row) == 5 else ""
+                if [c.strip().lower() for c in row[:4]] == [
                     "fullname",
                     "username",
                     "password",
                     "grade",
-                ):
+                ]:
                     continue
+                instrument = matcher.match(instrument_text)
+                user = None
                 try:
                     trimmed = username.strip()
                     # Only reuse an existing account if it's already a student
@@ -217,25 +226,40 @@ class CourseViewSet(
                         course__enrollment__role__name="Teacher",
                     ).exists() and user.check_password(password):
                         response["existing"].append(user)
+                        if instrument and user.instrument_id is None:
+                            user.instrument = instrument
+                            user.save(update_fields=["instrument"])
                     else:
                         new_username = trimmed
                         while True:
                             new_username = f"{trimmed}{random.randint(1000, 9999)}"
                             if not User.objects.filter(username=new_username).exists():
                                 break
-                        response["created"].append(
-                            User.objects.create_user(
-                                name=name,
-                                username=new_username,
-                                password=password,
-                                grade=grade,
-                            )
+                        user = User.objects.create_user(
+                            name=name,
+                            username=new_username,
+                            password=password,
+                            grade=grade,
+                            instrument=instrument,
                         )
+                        response["created"].append(user)
                 except User.DoesNotExist:
-                    response["created"].append(
-                        User.objects.create_user(
-                            name=name, username=trimmed, password=password, grade=grade
-                        )
+                    user = User.objects.create_user(
+                        name=name,
+                        username=trimmed,
+                        password=password,
+                        grade=grade,
+                        instrument=instrument,
+                    )
+                    response["created"].append(user)
+                instrument_for[user.id] = instrument
+                if instrument_text and instrument is None:
+                    unmatched.append(
+                        {
+                            "username": user.username,
+                            "name": user.name,
+                            "instrument": instrument_text,
+                        }
                     )
 
             course = self.get_object()
@@ -252,14 +276,18 @@ class CourseViewSet(
             to_create = []
             for user in all_users:
                 existing = existing_by_user.get(user.id)
+                matched = instrument_for.get(user.id)
                 if existing is not None:
+                    if matched and existing.instrument_id is None:
+                        existing.instrument = matched
+                        existing.save(update_fields=["instrument"])
                     enrollments["existing"].append(existing)
                 else:
                     to_create.append(
                         Enrollment(
                             user=user,
                             course=course,
-                            instrument=user.instrument,
+                            instrument=matched or user.instrument,
                             role=role,
                         )
                     )
@@ -279,7 +307,13 @@ class CourseViewSet(
             ).data
             return Response(
                 status=status.HTTP_200_OK,
-                data={"users": response, "enrollments": enrollments},
+                data={
+                    "users": response,
+                    "enrollments": enrollments,
+                    # rows whose instrument didn't match one we know; the
+                    # teacher picks theirs, or an admin adds an alias
+                    "unmatched_instruments": unmatched,
+                },
             )
 
         # must be a GET, respond with all enrollments for this class.
